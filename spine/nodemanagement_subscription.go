@@ -5,6 +5,7 @@ import (
 
 	"github.com/enbility/spine-go/api"
 	"github.com/enbility/spine-go/model"
+	"github.com/enbility/spine-go/util"
 )
 
 func NewNodeManagementSubscriptionRequestCallType(clientAddress *model.FeatureAddressType, serverAddress *model.FeatureAddressType, featureType model.FeatureTypeType) *model.NodeManagementSubscriptionRequestCallType {
@@ -39,13 +40,40 @@ func (r *NodeManagement) processReadSubscriptionData(message *api.Message) error
 	return message.DeviceRemote.Sender().Reply(message.RequestHeader, r.Address(), cmd)
 }
 
-func (r *NodeManagement) handleMsgSubscriptionData(message *api.Message) error {
+// a reply or notify of nodeManagementSubscriptionData holds the subscription
+// entries of the remote device that concern the local device (SPINE
+// Protocol Specification 7.4.3): keep them on the remote NodeManagement
+func (r *NodeManagement) processReplySubscriptionData(message *api.Message, data *model.NodeManagementSubscriptionDataType) error {
+	if message.FeatureRemote != nil {
+		_, _ = message.FeatureRemote.UpdateData(true, model.FunctionTypeNodeManagementSubscriptionData, data, message.FilterPartial, message.FilterDelete)
+	}
+
+	payload := api.EventPayload{
+		Ski:           message.DeviceRemote.Ski(),
+		EventType:     api.EventTypeDataChange,
+		ChangeType:    api.ElementChangeUpdate,
+		Feature:       message.FeatureRemote,
+		Device:        message.DeviceRemote,
+		Entity:        message.EntityRemote,
+		Function:      model.FunctionTypeNodeManagementSubscriptionData,
+		CmdClassifier: util.Ptr(message.CmdClassifier),
+		Data:          data,
+	}
+	r.Device().Events().Publish(payload)
+
+	return nil
+}
+
+func (r *NodeManagement) handleMsgSubscriptionData(message *api.Message, data *model.NodeManagementSubscriptionDataType) error {
 	switch message.CmdClassifier {
 	case model.CmdClassifierTypeRead:
 		return r.processReadSubscriptionData(message)
 
+	case model.CmdClassifierTypeReply, model.CmdClassifierTypeNotify:
+		return r.processReplySubscriptionData(message, data)
+
 	default:
-		return fmt.Errorf("nodemanagement.handleSubscriptionDeleteCall: NodeManagementSubscriptionRequestCall CmdClassifierType not implemented: %s", message.CmdClassifier)
+		return fmt.Errorf("nodemanagement.handleSubscriptionData: NodeManagementSubscriptionData CmdClassifierType not implemented: %s", message.CmdClassifier)
 	}
 }
 

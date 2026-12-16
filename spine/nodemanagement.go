@@ -74,7 +74,7 @@ func (r *NodeManagement) HandleMessage(message *api.Message) *model.ErrorType {
 		}
 
 	case message.Cmd.NodeManagementSubscriptionData != nil:
-		if err := r.handleMsgSubscriptionData(message); err != nil {
+		if err := r.handleMsgSubscriptionData(message, message.Cmd.NodeManagementSubscriptionData); err != nil {
 			return model.NewErrorType(model.ErrorNumberTypeGeneralError, err.Error())
 		}
 
@@ -89,7 +89,7 @@ func (r *NodeManagement) HandleMessage(message *api.Message) *model.ErrorType {
 		}
 
 	case message.Cmd.NodeManagementBindingData != nil:
-		if err := r.handleMsgBindingData(message); err != nil {
+		if err := r.handleMsgBindingData(message, message.Cmd.NodeManagementBindingData); err != nil {
 			return model.NewErrorType(model.ErrorNumberTypeGeneralError, err.Error())
 		}
 
