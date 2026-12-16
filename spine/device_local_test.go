@@ -428,3 +428,58 @@ func (d *DeviceLocalTestSuite) Test_ProcessCmd() {
 	err = sut.ProcessCmd(datagram, remote)
 	assert.NotNil(d.T(), err)
 }
+
+// connectionWriter is the data writer of one SHIP connection.
+type connectionWriter struct{ messages []string }
+
+func (w *connectionWriter) WriteShipMessageWithPayload(msg []byte) {
+	w.messages = append(w.messages, string(msg))
+}
+
+// SHIP may replace a connection in data exchange with a newer one to the same
+// device (SHIP 12.2.2). The subscriptions and bindings of the old connection
+// must not stay behind with its writer: notifies would go to a closed
+// connection while the remote device answers on the new one. The new
+// connection starts SPINE afresh, as after a reconnect, and its partner
+// subscribes and binds again.
+func (d *DeviceLocalTestSuite) Test_SetupRemoteDevice_ReplacesTheConnection() {
+	sut := NewDeviceLocal("brand", "model", "serial", "code", "address", model.DeviceTypeTypeEnergyManagementSystem, model.NetworkManagementFeatureSetTypeSmart)
+	localEntity := NewEntityLocal(sut, model.EntityTypeTypeCEM, NewAddressEntityType([]uint{1}), time.Second*4)
+	sut.AddEntity(localEntity)
+	server := NewFeatureLocal(1, localEntity, model.FeatureTypeTypeLoadControl, model.RoleTypeServer)
+	server.AddFunctionType(model.FunctionTypeLoadControlLimitListData, true, true)
+	localEntity.AddFeature(server)
+
+	ski := "test"
+	first := &connectionWriter{}
+	_ = sut.SetupRemoteDevice(ski, first)
+	old := sut.RemoteDeviceForSki(ski).(*DeviceRemote)
+	old.address = util.Ptr(model.AddressDeviceType("remoteDevice"))
+	re := NewEntityRemote(old, model.EntityTypeTypeGridGuard, []model.AddressEntityType{1})
+	client := NewFeatureRemote(1, re, model.FeatureTypeTypeLoadControl, model.RoleTypeClient)
+	re.AddFeature(client)
+	old.AddEntity(re)
+
+	assert.Nil(d.T(), sut.SubscriptionManager().AddSubscription(old, model.SubscriptionManagementRequestCallType{
+		ClientAddress: client.Address(), ServerAddress: server.Address(), ServerFeatureType: util.Ptr(model.FeatureTypeTypeLoadControl),
+	}))
+	assert.Nil(d.T(), sut.BindingManager().AddBinding(old, model.BindingManagementRequestCallType{
+		ClientAddress: client.Address(), ServerAddress: server.Address(), ServerFeatureType: util.Ptr(model.FeatureTypeTypeLoadControl),
+	}))
+
+	second := &connectionWriter{}
+	_ = sut.SetupRemoteDevice(ski, second)
+	current := sut.RemoteDeviceForSki(ski)
+	assert.NotSame(d.T(), old, current)
+	assert.Empty(d.T(), sut.SubscriptionManager().SubscriptionsForRemoteDevice(old),
+		"the subscriptions of the replaced connection are kept")
+	assert.Empty(d.T(), sut.BindingManager().BindingsForRemoteDevice(old),
+		"the bindings of the replaced connection are kept")
+
+	// what the server notifies now goes nowhere near the replaced connection
+	sent := len(first.messages)
+	server.SetData(model.FunctionTypeLoadControlLimitListData, &model.LoadControlLimitListDataType{
+		LoadControlLimitData: []model.LoadControlLimitDataType{{LimitId: util.Ptr(model.LoadControlLimitIdType(0))}},
+	})
+	assert.Equal(d.T(), sent, len(first.messages), "a notify went to the replaced connection")
+}
