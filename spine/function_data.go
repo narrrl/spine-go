@@ -66,8 +66,13 @@ func (r *FunctionData[T]) UpdateData(remoteWrite, persist bool, newData *T, filt
 		return nil, model.NewErrorTypeFromString(fmt.Sprintf("partial updates are not supported for type '%s'", util.Type[T]().Name()))
 	}
 
+	// the stored data may have been handed out (it is the data of a full
+	// update, given to the event handlers too): merge into a copy, so data
+	// once handed out is never changed afterwards
 	if r.data == nil {
 		r.data = new(T)
+	} else {
+		r.data = util.Clone(r.data)
 	}
 
 	updater := any(r.data).(model.Updater)
