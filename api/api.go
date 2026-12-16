@@ -16,6 +16,9 @@ type EventHandlerInterface interface {
 type BindingManagerInterface interface {
 	// Add a binding between a client and server feature where one of each is local and the other one is remote
 	AddBinding(remoteDevice DeviceRemoteInterface, data model.BindingManagementRequestCallType) error
+	// Set the policy that decides on every binding to a local server feature;
+	// nil permits a single binding per server feature
+	SetBindingPolicy(policy BindingPolicy)
 	// Remove a binding between a client and server feature where one of each is local and the other one is remote
 	RemoveBinding(remoteDevice DeviceRemoteInterface, data model.BindingManagementDeleteCallType) error
 	// Remove all stored bindings for a given remote device

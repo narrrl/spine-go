@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sync"
 
 	"github.com/enbility/ship-go/logging"
 	"github.com/enbility/spine-go/api"
@@ -12,6 +13,11 @@ import (
 
 type BindingManager struct {
 	localDevice api.DeviceLocalInterface
+
+	// serializes changes of the binding table, so a decision of the policy
+	// holds until the binding is added
+	mux    sync.Mutex
+	policy api.BindingPolicy
 }
 
 func NewBindingManager(localDevice api.DeviceLocalInterface) *BindingManager {
@@ -55,12 +61,20 @@ func (c *BindingManager) AddBinding(remoteDevice api.DeviceRemoteInterface, data
 		}
 	}
 
-	// a local feature can only have one remote binding for now
-	// see also https://github.com/enbility/spine-go/issues/25
+	c.mux.Lock()
+
+	// a request handled in the meantime may have added it
+	if c.HasBinding(data.ClientAddress, data.ServerAddress) {
+		c.mux.Unlock()
+		return nil
+	}
+
+	var payloads []api.EventPayload
 	if localRole == model.RoleTypeServer {
-		bindings := c.BindingsForFeatureAddress(*localFeature.Address())
-		if len(bindings) > 0 {
-			return errors.New("the server feature already has a binding")
+		var err error
+		if payloads, err = c.decide(remoteDevice, localFeature, remoteFeature, data); err != nil {
+			c.mux.Unlock()
+			return err
 		}
 	}
 
@@ -75,7 +89,9 @@ func (c *BindingManager) AddBinding(remoteDevice api.DeviceRemoteInterface, data
 
 	nodeMgmt.SetData(model.FunctionTypeNodeManagementBindingData, bindingData)
 
-	payload := api.EventPayload{
+	c.mux.Unlock()
+
+	payloads = append(payloads, api.EventPayload{
 		Ski:          remoteDevice.Ski(),
 		EventType:    api.EventTypeBindingChange,
 		ChangeType:   api.ElementChangeAdd,
@@ -84,16 +100,102 @@ func (c *BindingManager) AddBinding(remoteDevice api.DeviceRemoteInterface, data
 		Entity:       remoteFeature.Entity(),
 		Feature:      remoteFeature,
 		LocalFeature: localFeature,
-	}
-	c.localDevice.Events().Publish(payload)
+	})
+	c.publish(payloads)
 
 	return nil
+}
+
+// Set the policy that decides on every binding to a local server feature.
+// Without a policy (nil) a server feature permits a single binding.
+func (c *BindingManager) SetBindingPolicy(policy api.BindingPolicy) {
+	c.mux.Lock()
+	defer c.mux.Unlock()
+
+	c.policy = policy
+}
+
+// decides on a binding to the local server feature, and removes the
+// existing bindings of the feature if the policy says so; returns the events
+// of the removed bindings
+//
+// expects c.mux to be locked
+func (c *BindingManager) decide(
+	remoteDevice api.DeviceRemoteInterface,
+	localFeature api.FeatureLocalInterface,
+	remoteFeature api.FeatureRemoteInterface,
+	data model.BindingManagementRequestCallType) ([]api.EventPayload, error) {
+	existing := c.BindingsForFeatureAddress(*localFeature.Address())
+
+	if c.policy == nil {
+		// a local feature can only have one remote binding by default
+		// see also https://github.com/enbility/spine-go/issues/25
+		if len(existing) > 0 {
+			return nil, errors.New("the server feature already has a binding")
+		}
+		return nil, nil
+	}
+
+	decision, errType := c.policy(api.BindingRequest{
+		RemoteDevice:  remoteDevice,
+		ServerFeature: localFeature,
+		ClientFeature: remoteFeature,
+		ClientAddress: data.ClientAddress,
+		ServerAddress: data.ServerAddress,
+		Existing:      existing,
+	})
+
+	switch decision {
+	case api.BindingDecisionAccept:
+		return nil, nil
+
+	case api.BindingDecisionReplace:
+		var payloads []api.EventPayload
+		for _, binding := range existing {
+			if binding.ClientAddress == nil || binding.ClientAddress.Device == nil {
+				continue
+			}
+			bindingDevice := c.localDevice.RemoteDeviceForAddress(*binding.ClientAddress.Device)
+			payloads = append(payloads, c.removeBinding(bindingDevice, model.BindingManagementDeleteCallType{
+				ClientAddress: binding.ClientAddress,
+				ServerAddress: binding.ServerAddress,
+			})...)
+		}
+		return payloads, nil
+
+	default:
+		if errType == nil {
+			// SPINE Protocol Specification 7.3.2: a declined binding request
+			// is answered with errorNumber 7
+			errType = model.NewErrorType(model.ErrorNumberTypeCommandRejected, "binding request refused")
+		}
+		return nil, &api.BindingRefusedError{Err: errType}
+	}
+}
+
+func (c *BindingManager) publish(payloads []api.EventPayload) {
+	for _, payload := range payloads {
+		c.localDevice.Events().Publish(payload)
+	}
 }
 
 // Remove a binding between a client and server feature where one of each is local and the other one is remote
 //
 // Note: The device values of both addresses may not be nil
 func (c *BindingManager) RemoveBinding(remoteDevice api.DeviceRemoteInterface, data model.BindingManagementDeleteCallType) error {
+	c.mux.Lock()
+	payloads := c.removeBinding(remoteDevice, data)
+	c.mux.Unlock()
+
+	c.publish(payloads)
+
+	return nil
+}
+
+// removes the bindings matching data and returns the events to publish
+//
+// expects c.mux to be locked
+func (c *BindingManager) removeBinding(remoteDevice api.DeviceRemoteInterface, data model.BindingManagementDeleteCallType) []api.EventPayload {
 	bindingData := c.bindingData()
 
 	newBindingData := &model.NodeManagementBindingDataType{
@@ -143,10 +245,15 @@ func (c *BindingManager) RemoveBinding(remoteDevice api.DeviceRemoteInterface, d
 
 	nodeMgmt.SetData(model.FunctionTypeNodeManagementBindingData, newBindingData)
 
+	if remoteDevice == nil {
+		return nil
+	}
+
+	var payloads []api.EventPayload
 	for _, item := range deletedBindings {
 		// inform about every deleted binding
 		if localFeature, remoteFeature, _, _, err := addressDetails(c.localDevice, remoteDevice, item.ClientAddress, item.ServerAddress); err == nil {
-			payload := api.EventPayload{
+			payloads = append(payloads, api.EventPayload{
 				Ski:          remoteDevice.Ski(),
 				EventType:    api.EventTypeBindingChange,
 				ChangeType:   api.ElementChangeRemove,
@@ -155,12 +262,11 @@ func (c *BindingManager) RemoveBinding(remoteDevice api.DeviceRemoteInterface, d
 				Entity:       remoteFeature.Entity(),
 				Feature:      remoteFeature,
 				LocalFeature: localFeature,
-			}
-			c.localDevice.Events().Publish(payload)
+			})
 		}
 	}
 
-	return nil
+	return payloads
 }
 
 // Remove all stored bindings for a given remote device

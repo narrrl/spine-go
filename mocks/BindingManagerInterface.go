@@ -433,3 +433,43 @@ func (_c *BindingManagerInterface_RemoveBindingsForRemoteEntity_Call) RunAndRetu
 	_c.Run(run)
 	return _c
 }
+
+// SetBindingPolicy provides a mock function for the type BindingManagerInterface
+func (_mock *BindingManagerInterface) SetBindingPolicy(policy api.BindingPolicy) {
+	_mock.Called(policy)
+	return
+}
+
+// BindingManagerInterface_SetBindingPolicy_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetBindingPolicy'
+type BindingManagerInterface_SetBindingPolicy_Call struct {
+	*mock.Call
+}
+
+// SetBindingPolicy is a helper method to define mock.On call
+//   - policy api.BindingPolicy
+func (_e *BindingManagerInterface_Expecter) SetBindingPolicy(policy interface{}) *BindingManagerInterface_SetBindingPolicy_Call {
+	return &BindingManagerInterface_SetBindingPolicy_Call{Call: _e.mock.On("SetBindingPolicy", policy)}
+}
+
+func (_c *BindingManagerInterface_SetBindingPolicy_Call) Run(run func(policy api.BindingPolicy)) *BindingManagerInterface_SetBindingPolicy_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 api.BindingPolicy
+		if args[0] != nil {
+			arg0 = args[0].(api.BindingPolicy)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *BindingManagerInterface_SetBindingPolicy_Call) Return() *BindingManagerInterface_SetBindingPolicy_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *BindingManagerInterface_SetBindingPolicy_Call) RunAndReturn(run func(policy api.BindingPolicy)) *BindingManagerInterface_SetBindingPolicy_Call {
+	_c.Run(run)
+	return _c
+}

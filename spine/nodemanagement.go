@@ -1,6 +1,7 @@
 package spine
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/enbility/spine-go/api"
@@ -80,6 +81,10 @@ func (r *NodeManagement) HandleMessage(message *api.Message) *model.ErrorType {
 
 	case message.Cmd.NodeManagementBindingRequestCall != nil:
 		if err := r.handleMsgBindingRequestCall(message, message.Cmd.NodeManagementBindingRequestCall); err != nil {
+			var refused *api.BindingRefusedError
+			if errors.As(err, &refused) {
+				return refused.Err
+			}
 			return model.NewErrorType(model.ErrorNumberTypeGeneralError, err.Error())
 		}
 
