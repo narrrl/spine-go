@@ -122,6 +122,10 @@ func (d *DeviceRemote) Entities() []api.EntityRemoteInterface {
 
 // Return the feature for a given address
 func (d *DeviceRemote) FeatureByAddress(address *model.FeatureAddressType) api.FeatureRemoteInterface {
+	if address == nil {
+		return nil
+	}
+
 	entity := d.Entity(address.Entity)
 	if entity != nil {
 		return entity.FeatureOfAddress(address.Feature)
@@ -131,7 +135,7 @@ func (d *DeviceRemote) FeatureByAddress(address *model.FeatureAddressType) api.F
 
 // Get the feature for a given entity, feature type and feature role
 func (r *DeviceRemote) FeatureByEntityTypeAndRole(entity api.EntityRemoteInterface, featureType model.FeatureTypeType, role model.RoleType) api.FeatureRemoteInterface {
-	if len(r.entities) < 1 {
+	if entity == nil {
 		return nil
 	}
 
@@ -180,6 +184,10 @@ func (d *DeviceRemote) UseCases() []model.UseCaseInformationDataType {
 	entity := d.Entity(DeviceInformationAddressEntity)
 
 	nodemgmt := d.FeatureByEntityTypeAndRole(entity, model.FeatureTypeTypeNodeManagement, model.RoleTypeSpecial)
+	if nodemgmt == nil {
+		// not discovered yet
+		return nil
+	}
 
 	data, ok := nodemgmt.DataCopy(model.FunctionTypeNodeManagementUseCaseData).(*model.NodeManagementUseCaseDataType)
 	if ok && data != nil {
@@ -238,13 +246,24 @@ func (d *DeviceRemote) AddEntityAndFeatures(
 		}
 
 		entity.SetDescription(ei.Description.Description)
-		entity.RemoveAllFeatures()
 
+		var features []api.FeatureRemoteInterface
 		for _, fi := range data.FeatureInformation {
 			if reflect.DeepEqual(fi.Description.FeatureAddress.Entity, entityAddress) {
 				if f, ok := unmarshalFeature(entity, fi); ok {
-					entity.AddFeature(f)
+					features = append(features, f)
 				}
+			}
+		}
+
+		// replace the features at once, so a reader never sees the entity
+		// without them
+		if e, ok := entity.(*EntityRemote); ok {
+			e.setFeatures(features)
+		} else {
+			entity.RemoveAllFeatures()
+			for _, f := range features {
+				entity.AddFeature(f)
 			}
 		}
 	}

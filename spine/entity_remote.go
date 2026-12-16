@@ -48,6 +48,13 @@ func (r *EntityRemote) RemoveAllFeatures() {
 	r.features = nil
 }
 
+func (r *EntityRemote) setFeatures(features []api.FeatureRemoteInterface) {
+	r.mux.Lock()
+	defer r.mux.Unlock()
+
+	r.features = features
+}
+
 func (r *EntityRemote) FeatureOfTypeAndRole(featureType model.FeatureTypeType, role model.RoleType) api.FeatureRemoteInterface {
 	r.mux.Lock()
 	defer r.mux.Unlock()
