@@ -157,9 +157,11 @@ func (d *DeviceLocalTestSuite) Test_RemoteDevice() {
 	err = sut.BindingManager().AddBinding(remote, binding)
 	assert.Nil(d.T(), err)
 
+	// the subscriber of the NodeManagement is told of the new binding (msgCounter 3)
+	// and of its removal with the entity (msgCounter 4)
 	sut.RemoveEntity(newSubEntity)
 	// A notification should have been sent
-	expectedNotifyMsg = `{"datagram":{"header":{"specificationVersion":"1.3.0","addressSource":{"device":"address","entity":[0],"feature":0},"addressDestination":{"device":"remoteDevice","entity":[0],"feature":0},"msgCounter":3,"cmdClassifier":"notify"},"payload":{"cmd":[{"function":"nodeManagementDetailedDiscoveryData","filter":[{"cmdControl":{"partial":{}}}],"nodeManagementDetailedDiscoveryData":{"specificationVersionList":{"specificationVersion":["1.3.0"]},"deviceInformation":{"description":{"deviceAddress":{"device":"address"},"deviceType":"EnergyManagementSystem","networkFeatureSet":"smart"}},"entityInformation":[{"description":{"entityAddress":{"entity":[1,1]},"entityType":"EV","lastStateChange":"removed"}}]}}]}}}`
+	expectedNotifyMsg = `{"datagram":{"header":{"specificationVersion":"1.3.0","addressSource":{"device":"address","entity":[0],"feature":0},"addressDestination":{"device":"remoteDevice","entity":[0],"feature":0},"msgCounter":5,"cmdClassifier":"notify"},"payload":{"cmd":[{"function":"nodeManagementDetailedDiscoveryData","filter":[{"cmdControl":{"partial":{}}}],"nodeManagementDetailedDiscoveryData":{"specificationVersionList":{"specificationVersion":["1.3.0"]},"deviceInformation":{"description":{"deviceAddress":{"device":"address"},"deviceType":"EnergyManagementSystem","networkFeatureSet":"smart"}},"entityInformation":[{"description":{"entityAddress":{"entity":[1,1]},"entityType":"EV","lastStateChange":"removed"}}]}}]}}}`
 	assert.Equal(d.T(), expectedNotifyMsg, d.lastMessage)
 
 	entities = sut.Entities()
@@ -167,7 +169,7 @@ func (d *DeviceLocalTestSuite) Test_RemoteDevice() {
 
 	sut.RemoveEntity(entity1)
 	// A notification should have been sent
-	expectedNotifyMsg = `{"datagram":{"header":{"specificationVersion":"1.3.0","addressSource":{"device":"address","entity":[0],"feature":0},"addressDestination":{"device":"remoteDevice","entity":[0],"feature":0},"msgCounter":4,"cmdClassifier":"notify"},"payload":{"cmd":[{"function":"nodeManagementDetailedDiscoveryData","filter":[{"cmdControl":{"partial":{}}}],"nodeManagementDetailedDiscoveryData":{"specificationVersionList":{"specificationVersion":["1.3.0"]},"deviceInformation":{"description":{"deviceAddress":{"device":"address"},"deviceType":"EnergyManagementSystem","networkFeatureSet":"smart"}},"entityInformation":[{"description":{"entityAddress":{"entity":[1]},"entityType":"CEM","lastStateChange":"removed"}}]}}]}}}`
+	expectedNotifyMsg = `{"datagram":{"header":{"specificationVersion":"1.3.0","addressSource":{"device":"address","entity":[0],"feature":0},"addressDestination":{"device":"remoteDevice","entity":[0],"feature":0},"msgCounter":6,"cmdClassifier":"notify"},"payload":{"cmd":[{"function":"nodeManagementDetailedDiscoveryData","filter":[{"cmdControl":{"partial":{}}}],"nodeManagementDetailedDiscoveryData":{"specificationVersionList":{"specificationVersion":["1.3.0"]},"deviceInformation":{"description":{"deviceAddress":{"device":"address"},"deviceType":"EnergyManagementSystem","networkFeatureSet":"smart"}},"entityInformation":[{"description":{"entityAddress":{"entity":[1]},"entityType":"CEM","lastStateChange":"removed"}}]}}]}}}`
 	assert.Equal(d.T(), expectedNotifyMsg, d.lastMessage)
 
 	entities = sut.Entities()

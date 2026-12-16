@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sync"
 
 	"github.com/enbility/ship-go/logging"
 	"github.com/enbility/spine-go/api"
 	"github.com/enbility/spine-go/model"
+	"github.com/enbility/spine-go/util"
 )
 
 type BindingManager struct {
@@ -173,9 +175,56 @@ func (c *BindingManager) decide(
 	}
 }
 
+// publishes the events of changed bindings and tells the remote devices
+// concerned their binding entries
 func (c *BindingManager) publish(payloads []api.EventPayload) {
 	for _, payload := range payloads {
 		c.localDevice.Events().Publish(payload)
+	}
+
+	var notified []string
+	for _, payload := range payloads {
+		if payload.Device == nil || slices.Contains(notified, payload.Device.Ski()) {
+			continue
+		}
+		notified = append(notified, payload.Device.Ski())
+		c.notifyBindingData(payload.Device)
+	}
+}
+
+// sends the binding entries that concern a remote device to it, if it
+// subscribed to the local NodeManagement: subscribers are notified of
+// changes of the server's data (SPINE Protocol Specification 7.4.1), and
+// binding entries are only exchanged between the two devices they concern
+// (7.3.3), so each subscriber gets its own entries as a full list
+func (c *BindingManager) notifyBindingData(remoteDevice api.DeviceRemoteInterface) {
+	remoteAddress := remoteDevice.Address()
+	sender := remoteDevice.Sender()
+	if remoteAddress == nil || sender == nil {
+		return
+	}
+
+	nodeMgmt := c.localDevice.NodeManagement()
+	subscriptions := c.localDevice.SubscriptionManager().SubscriptionsForFeatureAddress(*nodeMgmt.Address())
+
+	var cmd *model.CmdType
+	for _, subscription := range subscriptions {
+		if subscription.ClientAddress == nil || subscription.ClientAddress.Device == nil ||
+			*subscription.ClientAddress.Device != *remoteAddress ||
+			!reflect.DeepEqual(subscription.ServerAddress, nodeMgmt.Address()) {
+			continue
+		}
+
+		if cmd == nil {
+			cmd = &model.CmdType{
+				Function: util.Ptr(model.FunctionTypeNodeManagementBindingData),
+				NodeManagementBindingData: &model.NodeManagementBindingDataType{
+					BindingEntry: c.BindingsForRemoteDevice(remoteDevice),
+				},
+			}
+		}
+
+		_, _ = sender.Notify(subscription.ServerAddress, subscription.ClientAddress, *cmd)
 	}
 }
 
