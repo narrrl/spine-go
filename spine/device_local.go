@@ -129,15 +129,6 @@ var _ api.DeviceLocalInterface = (*DeviceLocal)(nil)
 
 // Setup a new remote device with a given SKI and triggers SPINE requesting device details
 func (r *DeviceLocal) SetupRemoteDevice(ski string, writeI shipapi.ShipConnectionDataWriterInterface) shipapi.ShipConnectionDataReaderInterface {
-	// SHIP may replace a connection in data exchange with a newer one to the
-	// same device (SHIP 12.2.2) without reporting the old one closed. Its
-	// subscriptions and bindings would stay with the old writer, and notifies
-	// go to a closed connection while the device answers on the new one. The
-	// new connection starts SPINE afresh, as a reconnect does.
-	if r.RemoteDeviceForSki(ski) != nil {
-		r.RemoveRemoteDeviceConnection(ski)
-	}
-
 	sender := NewSender(writeI)
 	rDevice := NewDeviceRemote(r, ski, sender)
 
